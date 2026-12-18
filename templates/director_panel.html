@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Servicio de Canto</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="director-panel-body">
+  <div class="container">
+    <header class="director-topbar">
+      <nav class="director-tabs" aria-label="Navegación principal">
+        <button type="button" class="director-tab active" data-sec="inicio">Inicio</button>
+        <button type="button" class="director-tab" data-sec="calendario">Calendario</button>
+        <button type="button" class="director-tab" data-sec="anuncios">Anuncios</button>
+        <button type="button" class="director-tab" data-sec="recursos">Recursos</button>
+      </nav>
+
+      <div class="director-session-actions">
+        <span class="director-name">{{ director_nombre }}</span>
+        <a href="{{ url_for('director_logout') }}" class="logout-btn">Salir</a>
+      </div>
+    </header>
+
+    <section class="hero-banner">
+      <div class="hero-logo">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo Departamento de Servicio de Canto" class="logo-img">
+      </div>
+      <div class="hero-text">
+        <h1>DEPARTAMENTO DE SERVICIO DE CANTO</h1>
+        <p>Que cada canto sea una oración y cada voz un testimonio de fe.</p>
+      </div>
+      <div class="hero-notes" aria-hidden="true">
+        <svg viewBox="0 0 80 100" class="notes-svg" xmlns="http://www.w3.org/2000/svg">
+          <path d="M45 15 L45 50 M45 15 L62 10 L62 42" stroke="#f2ead8" stroke-width="2" fill="none"/>
+          <circle cx="40" cy="50" r="5" fill="none" stroke="#f2ead8" stroke-width="2"/>
+          <circle cx="57" cy="42" r="5" fill="none" stroke="#f2ead8" stroke-width="2"/>
+          <path d="M22 55 C16 65, 28 75, 22 88 M22 55 C28 60, 26 68, 18 72" stroke="#f2ead8" stroke-width="2" fill="none"/>
+        </svg>
+      </div>
+    </section>
+
+    <section id="dir-sec-inicio" class="panel-section active">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Próximo Servicio</h2>
+            <span class="card-tag">{{ inicio.culto }}</span>
+          </div>
+          <div class="card-body summary-list">
+            <div class="summary-row"><span>Culto</span><strong>{{ inicio.culto }}</strong></div>
+            <div class="summary-row"><span>Fecha</span><strong>{{ fecha_inicio or 'Por asignar' }}</strong></div>
+            <div class="summary-row"><span>Hora de inicio</span><strong>{{ inicio.hora_inicio }}</strong></div>
+            <div class="summary-row"><span>Asignado/a</span><strong>{{ inicio.directora }}</strong></div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Anuncios</h2>
+            <span class="card-tag">{{ anuncios|length }}</span>
+          </div>
+          <div class="card-body summary-list">
+            {% if anuncios %}
+              {% for a in anuncios[:3] %}
+                <div class="notice-box">
+                  <strong>{{ a.titulo }}</strong>
+                  <p>{{ a.texto }}</p>
+                </div>
+              {% endfor %}
+            {% else %}
+              <p class="empty-text">Sin anuncios por el momento.</p>
+            {% endif %}
+          </div>
+        </article>
+      </main>
+
+      <article class="card chart-card">
+        <div class="card-header">
+          <h2>Estadísticas de Himnos</h2>
+          <span id="dir-chart-tag" class="card-tag">{{ stats_himnos_data|length }}</span>
+        </div>
+        <div class="card-body">
+          {% if stats_himnos_data %}
+            <div class="chart-scroll-container">
+              <div id="dir-chart-box" class="chart-inner-box">
+                <canvas id="directorHimnosChart"></canvas>
+              </div>
+            </div>
+          {% else %}
+            <p class="empty-text">Aún no hay registros para mostrar.</p>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+
+    <section id="dir-sec-calendario" class="panel-section">
+      <article class="card cal-month-card">
+        <div class="card-header cal-month-header">
+          <div>
+            <h2>Calendario del Departamento</h2>
+            <span class="card-tag" id="cal-mes-label">Mes</span>
+          </div>
+          <div class="cal-nav-controls">
+            <button type="button" id="cal-prev" class="secondary-btn-sm" aria-label="Mes anterior">←</button>
+            <button type="button" id="cal-hoy" class="secondary-btn-sm">Hoy</button>
+            <button type="button" id="cal-next" class="secondary-btn-sm" aria-label="Mes siguiente">→</button>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <div class="cal-weekdays" aria-hidden="true">
+            <span>Lun</span>
+            <span>Mar</span>
+            <span>Mié</span>
+            <span>Jue</span>
+            <span>Vie</span>
+            <span>Sáb</span>
+            <span>Dom</span>
+          </div>
+          <div id="cal-grid" class="cal-grid" role="grid" aria-label="Calendario mensual"></div>
+
+          <div class="cal-legend">
+            <span><i class="cal-dot cal-dot-evento"></i> Días con servicio o fecha asignada</span>
+          </div>
+
+          <div id="cal-detalle" class="cal-detalle-box">
+            <strong class="cal-detalle-fecha">Selecciona un día</strong>
+            <p class="empty-text cal-detalle-vacio">Toca una fecha asignada para ver su detalle.</p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section id="dir-sec-anuncios" class="panel-section">
+      <article class="card">
+        <div class="card-header">
+          <h2>Anuncios del Departamento</h2>
+          <span class="card-tag">{{ anuncios|length }}</span>
+        </div>
+        <div class="card-body summary-list">
+          {% if anuncios %}
+            {% for a in anuncios %}
+              <div class="notice-box">
+                <strong>{{ a.titulo }}</strong>
+                <p>{{ a.texto }}</p>
+              </div>
+            {% endfor %}
+          {% else %}
+            <p class="empty-text">No hay anuncios publicados.</p>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+
+    <section id="dir-sec-recursos" class="panel-section">
+      <article class="card">
+        <div class="card-header">
+          <h2>Recursos Disponibles</h2>
+          <span class="card-tag">{{ recursos|length }}</span>
+        </div>
+        <div class="card-body summary-list">
+          {% if recursos %}
+            {% for r in recursos %}
+              <div class="notice-box anuncio-item-box">
+                <div class="recurso-meta-top">
+                  <strong>{{ r.titulo }}</strong>
+                  <span class="recurso-ext">{{ r.extension|upper }} • {{ r.tamano_kb }} KB</span>
+                </div>
+                <p>{{ r.categoria }}</p>
+                <div class="anuncio-actions">
+                  <a href="{{ url_for('descargar_recurso', archivo_guardado=r.archivo_guardado) }}" class="secondary-btn-sm">
+                    Descargar
+                  </a>
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <p class="empty-text">No hay archivos disponibles.</p>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script id="dir-stats-data" type="application/json">{{ stats_himnos_data | tojson }}</script>
+  <script id="dir-calendario-semanal" type="application/json">{{ calendario | tojson }}</script>
+  <script id="dir-eventos-calendario" type="application/json">{{ eventos_calendario | tojson }}</script>
+  <script>
+    const tabs = document.querySelectorAll(".director-tab");
+    const sections = document.querySelectorAll(".panel-section");
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.dataset.sec;
+        tabs.forEach((t) => t.classList.toggle("active", t === tab));
+        sections.forEach((sec) => sec.classList.toggle("active", sec.id === "dir-sec-" + target));
+      });
+    });
+
+    const statsData = JSON.parse(document.getElementById("dir-stats-data")?.textContent || "[]");
+    const canvas = document.getElementById("directorHimnosChart");
+    const box = document.getElementById("dir-chart-box");
+
+    if (canvas && box && Array.isArray(statsData) && statsData.length > 0 && typeof Chart !== "undefined") {
+      const ordenados = statsData
+        .map((item) => ({ himno: item.himno, valor: Number(item.total ?? 0) }))
+        .filter((item) => item.valor > 0)
+        .sort((a, b) => b.valor - a.valor || a.himno.localeCompare(b.himno));
+
+      const anchoContenedor = canvas.parentElement.parentElement.clientWidth || 700;
+      box.style.width = `${Math.max(anchoContenedor, ordenados.length * 96)}px`;
+
+      new Chart(canvas, {
+        type: "bar",
+        data: {
+          labels: ordenados.map((d) => d.himno),
+          datasets: [{
+            label: "Veces cantado",
+            data: ordenados.map((d) => d.valor),
+            backgroundColor: "#e6dcc8",
+            borderRadius: 8,
+            maxBarThickness: 84
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#f2ead8", autoSkip: false }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#e6dcc8", precision: 0 }, grid: { color: "rgba(230,220,200,0.14)" } }
+          }
+        }
+      });
+    }
+
+    (function () {
+      const semanal = JSON.parse(document.getElementById("dir-calendario-semanal")?.textContent || "[]");
+      const eventos = JSON.parse(document.getElementById("dir-eventos-calendario")?.textContent || "[]");
+
+      const asignacionesPorFecha = {};
+      semanal.forEach((item) => {
+        if (!item.fecha) return;
+        asignacionesPorFecha[item.fecha] = asignacionesPorFecha[item.fecha] || [];
+        asignacionesPorFecha[item.fecha].push({
+          titulo: item.culto || item.dia,
+          hora: item.hora_inicio || "",
+          asignado: item.asignado || ""
+        });
+      });
+
+      eventos.forEach((ev) => {
+        if (!ev.fecha) return;
+        asignacionesPorFecha[ev.fecha] = asignacionesPorFecha[ev.fecha] || [];
+        asignacionesPorFecha[ev.fecha].push({
+          titulo: ev.titulo || ev.culto || "Servicio asignado",
+          hora: ev.hora_inicio || "",
+          asignado: ev.asignado || ""
+        });
+      });
+
+      function eventosDeFecha(iso) {
+        const lista = asignacionesPorFecha[iso] || [];
+        const vistas = new Set();
+        const unicos = [];
+        lista.forEach((it) => {
+          const clave = `${it.titulo}|${it.hora}|${it.asignado}`.toLowerCase();
+          if (!vistas.has(clave)) {
+            vistas.add(clave);
+            unicos.push(it);
+          }
+        });
+        return unicos;
+      }
+
+      const grid = document.getElementById("cal-grid");
+      const label = document.getElementById("cal-mes-label");
+      const detalle = document.getElementById("cal-detalle");
+      const btnPrev = document.getElementById("cal-prev");
+      const btnNext = document.getElementById("cal-next");
+      const btnHoy = document.getElementById("cal-hoy");
+      if (!grid || !label || !detalle) return;
+
+      const meses = [
+        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+      ];
+      const hoy = new Date();
+      let vistaAno = hoy.getFullYear();
+      let vistaMes = hoy.getMonth();
+
+      const fechasAsignadas = Object.keys(asignacionesPorFecha).sort();
+      const hoyIso = fmtIso(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+      const proximaAsignada = fechasAsignadas.find((f) => f >= hoyIso) || fechasAsignadas[0] || null;
+      let seleccionadaIso = proximaAsignada;
+
+      function fmtIso(y, m, d) {
+        return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      }
+
+      function renderDetalle(iso) {
+        if (!iso) {
+          detalle.innerHTML =
+            `<strong class="cal-detalle-fecha">Sin fechas asignadas</strong>` +
+            `<p class="empty-text cal-detalle-vacio">Aún no hay un próximo culto con fecha asignada.</p>`;
+          return;
+        }
+        const [y, m, d] = iso.split("-").map(Number);
+        const items = eventosDeFecha(iso);
+
+        let html = `<strong class="cal-detalle-fecha">${d} de ${meses[m - 1]} de ${y}</strong>`;
+        if (items.length > 0) {
+          items.forEach((it) => {
+            const meta = [it.hora, it.asignado].filter(Boolean).join(" • ");
+            html += `<div class="cal-event-item"><strong>${it.titulo}</strong>${meta ? `<span>${meta}</span>` : ""}</div>`;
+          });
+        } else {
+          html += `<p class="empty-text cal-detalle-vacio">Esta fecha no tiene servicio asignado.</p>`;
+        }
+        detalle.innerHTML = html;
+      }
+
+      function renderMes() {
+        label.textContent = `${meses[vistaMes]} ${vistaAno}`;
+        grid.innerHTML = "";
+
+        const primerDia = new Date(vistaAno, vistaMes, 1);
+        const offset = (primerDia.getDay() + 6) % 7;
+        const totalDias = new Date(vistaAno, vistaMes + 1, 0).getDate();
+
+        for (let i = 0; i < offset; i++) {
+          const vacio = document.createElement("div");
+          vacio.className = "cal-cell cal-cell-empty";
+          vacio.setAttribute("aria-hidden", "true");
+          grid.appendChild(vacio);
+        }
+
+        for (let d = 1; d <= totalDias; d++) {
+          const iso = fmtIso(vistaAno, vistaMes, d);
+          const itemsDia = eventosDeFecha(iso);
+          const tieneAsignacion = itemsDia.length > 0;
+
+          const celda = document.createElement("button");
+          celda.type = "button";
+          celda.className = "cal-cell";
+          if (iso === hoyIso) celda.classList.add("is-today");
+          if (iso === seleccionadaIso) celda.classList.add("is-selected");
+          if (tieneAsignacion) celda.classList.add("has-evento");
+
+          const etiqueta = tieneAsignacion ? itemsDia[0].titulo : "";
+          celda.innerHTML = `<span class="cal-day-num">${d}</span>` +
+            (etiqueta ? `<span class="cal-mini-label">${etiqueta}</span>` : "");
+
+          celda.addEventListener("click", () => {
+            seleccionadaIso = iso;
+            renderMes();
+            renderDetalle(iso);
+          });
+          grid.appendChild(celda);
+        }
+      }
+
+      btnPrev?.addEventListener("click", () => {
+        vistaMes -= 1;
+        if (vistaMes < 0) { vistaMes = 11; vistaAno -= 1; }
+        renderMes();
+      });
+      btnNext?.addEventListener("click", () => {
+        vistaMes += 1;
+        if (vistaMes > 11) { vistaMes = 0; vistaAno += 1; }
+        renderMes();
+      });
+      btnHoy?.addEventListener("click", () => {
+        vistaAno = hoy.getFullYear();
+        vistaMes = hoy.getMonth();
+        seleccionadaIso = proximaAsignada || hoyIso;
+        renderMes();
+        renderDetalle(seleccionadaIso);
+      });
+
+      if (proximaAsignada) {
+        const [py, pm] = proximaAsignada.split("-").map(Number);
+        vistaAno = py;
+        vistaMes = pm - 1;
+      }
+
+      renderMes();
+      renderDetalle(seleccionadaIso);
+    })();
+  </script>
+</body>
+</html>

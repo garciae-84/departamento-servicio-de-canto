@@ -82,6 +82,7 @@
           </div>
           <div class="card-body summary-list">
             <div class="summary-row"><span>Día / Culto</span><strong>{{ inicio.culto }}</strong></div>
+            <div class="summary-row"><span>Fecha</span><strong>{{ fecha_inicio or 'Por asignar' }}</strong></div>
             <div class="summary-row"><span>Hora de inicio</span><strong>{{ inicio.hora_inicio }}</strong></div>
             <div class="summary-row"><span>Asignado/a</span><strong>{{ inicio.directora }}</strong></div>
           </div>
@@ -116,6 +117,7 @@
               <option value="lunes">Culto de Lunes</option>
               <option value="miercoles">Culto de Miércoles</option>
               <option value="sabado">Culto de Sábado</option>
+              <option value="jovenes">Sociedad de Jóvenes</option>
             </select>
             <span id="inicio-chart-count-tag" class="card-tag">{{ stats_himnos_data|length }} himnos</span>
           </div>
@@ -143,7 +145,7 @@
             {% for item in calendario %}
               <div class="summary-row cal-edit-row">
                 <div>
-                  <span>{{ item.dia }} • {{ item.hora_inicio }}</span>
+                  <span>{{ item.dia }} • {{ item.hora_inicio }}{% if item.fecha %} • {{ item.fecha }}{% endif %}</span>
                   <strong>{{ item.asignado }}</strong>
                 </div>
                 <button type="button" class="secondary-btn-sm btn-cargar-dia" data-dia="{{ item.dia }}">
@@ -168,6 +170,16 @@
                     </option>
                   {% endfor %}
                 </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cal-fecha">Fecha del culto</label>
+                <input
+                  type="date"
+                  id="cal-fecha"
+                  name="fecha"
+                  value="{{ fecha_inicio }}"
+                >
               </div>
 
               <div class="form-group">
@@ -470,6 +482,7 @@
               <option value="lunes">Culto de Lunes</option>
               <option value="miercoles">Culto de Miércoles</option>
               <option value="sabado">Culto de Sábado</option>
+              <option value="jovenes">Sociedad de Jóvenes</option>
             </select>
             <span id="chart-count-tag" class="card-tag">{{ stats_himnos_data|length }} himnos</span>
           </div>
@@ -657,9 +670,10 @@
     } catch (_e) {}
     activarSeccion(secParam || secGuardada, Boolean(secParam));
 
-    // Calendario: cargar hora y asignado de Lunes, Miércoles o Sábado
+    // Calendario: cargar fecha, hora y asignado de Lunes, Miércoles, Sábado o Sociedad de Jóvenes
     const calendarioData = {{ calendario_map | tojson }};
     const calDia = document.getElementById("cal-dia");
+    const calFecha = document.getElementById("cal-fecha");
     const calHora = document.getElementById("cal-hora");
     const calAsignado = document.getElementById("cal-asignado");
 
@@ -667,6 +681,7 @@
       const info = calendarioData[dia];
       if (!info) return;
       calDia.value = dia;
+      if (calFecha) calFecha.value = info.fecha || "";
       calHora.value = info.hora_inicio || "08:30";
       calAsignado.value = info.asignado || "Por confirmar";
     }
@@ -757,90 +772,72 @@
     function crearGraficaHimnos(config) {
       const { canvasId, boxId, tagId, selectId, instanceKey } = config;
       const chartCanvas = document.getElementById(canvasId);
-      const chartInnerBox = document.getElementById(boxId);
-      const chartCountTag = document.getElementById(tagId);
-      const filtroSelect = document.getElementById(selectId);
+      const innerBox = document.getElementById(boxId);
+      const countTag = document.getElementById(tagId);
+      const filterSelect = document.getElementById(selectId);
 
-      function render(modo = "total") {
-        if (!chartCanvas || !chartInnerBox || !Array.isArray(statsHimnosData) || statsHimnosData.length === 0) {
-          return;
-        }
+      if (!chartCanvas || !innerBox || !Array.isArray(statsHimnosData) || typeof Chart === "undefined") {
+        return;
+      }
 
+      function renderChart() {
+        const campo = filterSelect ? filterSelect.value : "total";
         const filtrados = statsHimnosData
           .map((item) => ({
             himno: item.himno,
-            valor: Number(item[modo] ?? item.total ?? 0)
+            valor: Number(item[campo] ?? item.total ?? 0),
           }))
           .filter((item) => item.valor > 0)
           .sort((a, b) => b.valor - a.valor || a.himno.localeCompare(b.himno));
 
-        if (chartCountTag) {
-          chartCountTag.textContent = `${filtrados.length} ${filtrados.length === 1 ? "himno" : "himnos"}`;
+        if (countTag) {
+          countTag.textContent = `${filtrados.length} ${filtrados.length === 1 ? "himno" : "himnos"}`;
         }
 
-        const anchoPorBarra = filtrados.length > 40 ? 56 : 110;
-        const containerWidth = chartCanvas.parentElement.parentElement.clientWidth || 700;
-        const anchoTotal = Math.max(containerWidth, filtrados.length * anchoPorBarra);
-        chartInnerBox.style.width = `${anchoTotal}px`;
+        const anchoContenedor = innerBox.parentElement ? innerBox.parentElement.clientWidth : 700;
+        innerBox.style.width = `${Math.max(anchoContenedor || 700, filtrados.length * 96)}px`;
 
         if (chartInstances[instanceKey]) {
           chartInstances[instanceKey].destroy();
         }
 
-        if (typeof Chart === "undefined") return;
-
         chartInstances[instanceKey] = new Chart(chartCanvas, {
           type: "bar",
           data: {
             labels: filtrados.map((d) => d.himno),
-            datasets: [{
-              label: "Veces cantado",
-              data: filtrados.map((d) => d.valor),
-              backgroundColor: "#e6dcc8",
-              hoverBackgroundColor: "#f2ead8",
-              borderRadius: 8,
-              borderSkipped: false,
-              maxBarThickness: 90
-            }]
+            datasets: [
+              {
+                label: "Veces cantado",
+                data: filtrados.map((d) => d.valor),
+                backgroundColor: "#e6dcc8",
+                borderRadius: 8,
+                maxBarThickness: 84,
+              },
+            ],
           },
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: {
-              legend: { display: false }
-            },
+            plugins: { legend: { display: false } },
             scales: {
               x: {
-                ticks: {
-                  color: "#f2ead8",
-                  autoSkip: false,
-                  maxRotation: 45,
-                  minRotation: 0
-                },
-                grid: { display: false }
+                ticks: { color: "#f2ead8", autoSkip: false },
+                grid: { display: false },
               },
               y: {
                 beginAtZero: true,
-                ticks: {
-                  color: "#e6dcc8",
-                  precision: 0
-                },
-                grid: {
-                  color: "rgba(230, 220, 200, 0.14)"
-                }
-              }
-            }
-          }
+                ticks: { color: "#e6dcc8", precision: 0 },
+                grid: { color: "rgba(230,220,200,0.14)" },
+              },
+            },
+          },
         });
       }
 
-      render("total");
-
-      if (filtroSelect) {
-        filtroSelect.addEventListener("change", () => {
-          render(filtroSelect.value);
-        });
+      if (filterSelect) {
+        filterSelect.addEventListener("change", renderChart);
       }
+      renderChart();
     }
 
     crearGraficaHimnos({
@@ -848,7 +845,7 @@
       boxId: "inicio-chart-inner-box",
       tagId: "inicio-chart-count-tag",
       selectId: "filtro-grafica-inicio",
-      instanceKey: "inicio"
+      instanceKey: "inicio",
     });
 
     crearGraficaHimnos({
@@ -856,7 +853,7 @@
       boxId: "chart-inner-box",
       tagId: "chart-count-tag",
       selectId: "filtro-grafica-himnos",
-      instanceKey: "himnos"
+      instanceKey: "himnos",
     });
   </script>
 </body>

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Servicio de Canto</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body class="login-body director-login-body">
+  <div class="director-halo" aria-hidden="true"></div>
+
+  <section id="director-splash" class="splash-gate" aria-label="Portada del Servicio de Canto">
+    <div class="splash-card director-splash-card">
+      <div class="director-logo-medal">
+        <img
+          src="{{ url_for('static', filename='logo.png') }}"
+          alt="Logo Departamento de Servicio de Canto"
+          class="logo-img"
+        >
+      </div>
+      <span class="director-eyebrow">Departamento de Servicio de Canto</span>
+      <h1 class="splash-title">Que cada canto sea una oración</h1>
+      <button type="button" id="btn-iniciar-director" class="splash-btn">
+        <span>Iniciar</span>
+        <span class="splash-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+  </section>
+
+  <main id="director-stage" class="director-auth-shell login-stage-hidden">
+    <section class="director-card" aria-label="Acceso de directores de canto">
+      <div class="director-brand-top">
+        <div class="director-logo-medal">
+          <img
+            src="{{ url_for('static', filename='logo.png') }}"
+            alt="Logo Departamento de Servicio de Canto"
+            class="logo-img"
+          >
+        </div>
+        <span class="director-eyebrow">Servicio de Canto</span>
+        <h1>Bienvenido</h1>
+        <p class="director-lead">
+          Ingresa tu código para revisar el programa, anuncios y materiales del culto.
+        </p>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, message in messages %}
+            <p class="flash {{ category }}" role="alert">{{ message }}</p>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <form method="POST" action="{{ url_for('director_login') }}" class="director-code-form" novalidate>
+        <label for="codigo_acceso" class="director-code-label">Código de acceso</label>
+        <div class="director-code-box">
+          <input
+            type="password"
+            id="codigo_acceso"
+            name="codigo_acceso"
+            placeholder="Tu código"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            required
+            autofocus
+          >
+          <button
+            type="button"
+            id="toggle-codigo"
+            class="password-toggle"
+            aria-label="Mostrar código de acceso"
+            aria-pressed="false"
+          >
+            Ver
+          </button>
+        </div>
+
+        <button type="submit" class="director-enter-btn">
+          <span>Continuar</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <footer class="director-footer">
+        <button type="button" id="btn-volver-portada" class="link-subtle">Portada</button>
+        <a href="{{ url_for('admin_login') }}" class="link-subtle">Acceso administrador</a>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    const splash = document.getElementById("director-splash");
+    const stage = document.getElementById("director-stage");
+    const btnIniciar = document.getElementById("btn-iniciar-director");
+    const btnPortada = document.getElementById("btn-volver-portada");
+    const codigoInput = document.getElementById("codigo_acceso");
+
+    const tieneError = document.querySelector(".flash.error") !== null;
+    let yaPaso = false;
+    try {
+      yaPaso = sessionStorage.getItem("dir_portada_ok") === "1";
+    } catch (_e) {}
+
+    function mostrarAcceso() {
+      if (splash) splash.classList.add("splash-hidden");
+      if (stage) {
+        stage.classList.remove("login-stage-hidden");
+        stage.classList.add("login-stage-ready");
+      }
+    }
+
+    if (tieneError || yaPaso) {
+      mostrarAcceso();
+    }
+
+    if (btnIniciar && splash && stage) {
+      btnIniciar.addEventListener("click", () => {
+        try {
+          sessionStorage.setItem("dir_portada_ok", "1");
+        } catch (_e) {}
+
+        splash.classList.add("splash-leaving");
+        stage.classList.remove("login-stage-hidden");
+
+        requestAnimationFrame(() => {
+          stage.classList.add("login-stage-entering");
+        });
+
+        setTimeout(() => {
+          splash.classList.add("splash-hidden");
+          stage.classList.remove("login-stage-entering");
+          stage.classList.add("login-stage-ready");
+          if (codigoInput) codigoInput.focus();
+        }, 620);
+      });
+    }
+
+    if (btnPortada && splash && stage) {
+      btnPortada.addEventListener("click", () => {
+        try {
+          sessionStorage.removeItem("dir_portada_ok");
+        } catch (_e) {}
+        stage.classList.remove("login-stage-ready");
+        stage.classList.add("login-stage-hidden");
+        splash.classList.remove("splash-hidden", "splash-leaving");
+      });
+    }
+
+    const toggleCodigo = document.getElementById("toggle-codigo");
+    if (toggleCodigo && codigoInput) {
+      toggleCodigo.addEventListener("click", () => {
+        const oculto = codigoInput.type === "password";
+        codigoInput.type = oculto ? "text" : "password";
+        toggleCodigo.textContent = oculto ? "Ocultar" : "Ver";
+        toggleCodigo.setAttribute("aria-pressed", String(oculto));
+        toggleCodigo.setAttribute(
+          "aria-label",
+          oculto ? "Ocultar código de acceso" : "Mostrar código de acceso"
+        );
+      });
+    }
+  </script>
+</body>
+</html>

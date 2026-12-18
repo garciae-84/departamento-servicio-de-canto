@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 
 from himnario import HIMNARIO
 
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "cambia-esta-clave-en-produccion-2026")
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024  # 150 MB
@@ -33,15 +34,24 @@ CULTOS_PERMITIDOS = (
     "Culto de Lunes",
     "Culto de Miércoles",
     "Culto de Sábado",
+    "Sociedad de Jóvenes",
 )
 
 DIA_A_CULTO = {
     "Lunes": "Culto de Lunes",
     "Miércoles": "Culto de Miércoles",
     "Sábado": "Culto de Sábado",
+    "Sociedad de Jóvenes": "Sociedad de Jóvenes",
 }
 
 CULTO_A_DIA = {v: k for k, v in DIA_A_CULTO.items()}
+
+ORDEN_CALENDARIO = {
+    "Lunes": 0,
+    "Miércoles": 1,
+    "Sábado": 2,
+    "Sociedad de Jóvenes": 3,
+}
 
 CATEGORIAS_RECURSOS = (
     "Himnos",
@@ -84,6 +94,15 @@ def extension_permitida(filename):
 def init_db():
     conn = get_db()
     cur = conn.cursor()
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS inicio (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            culto TEXT NOT NULL,
+            hora_inicio TEXT NOT NULL,
+            directora TEXT NOT NULL
+        )
+    """)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS inicio_info (
@@ -156,20 +175,39 @@ def init_db():
             dia TEXT PRIMARY KEY,
             culto TEXT NOT NULL,
             hora_inicio TEXT NOT NULL DEFAULT '08:30',
-            asignado TEXT NOT NULL DEFAULT 'Por confirmar'
+            asignado TEXT NOT NULL DEFAULT 'Por confirmar',
+            fecha TEXT NOT NULL DEFAULT ''
         )
     """)
 
+    cal_cols = {row["name"] for row in cur.execute("PRAGMA table_info(calendario_cultos)").fetchall()}
+    if "fecha" not in cal_cols:
+        cur.execute("ALTER TABLE calendario_cultos ADD COLUMN fecha TEXT NOT NULL DEFAULT ''")
+
     defaults_calendario = [
-        ("Lunes", "Culto de Lunes", "18:30", "Por confirmar"),
-        ("Miércoles", "Culto de Miércoles", "18:30", "Por confirmar"),
-        ("Sábado", "Culto de Sábado", "08:30", "Por confirmar"),
+        ("Lunes", "Culto de Lunes", "18:30", "Por confirmar", ""),
+        ("Miércoles", "Culto de Miércoles", "18:30", "Por confirmar", ""),
+        ("Sábado", "Culto de Sábado", "08:30", "Por confirmar", ""),
+        ("Sociedad de Jóvenes", "Sociedad de Jóvenes", "16:00", "Por confirmar", ""),
     ]
-    for dia, culto, hora, asignado in defaults_calendario:
+    for dia, culto, hora, asignado, fecha in defaults_calendario:
         cur.execute(
-            "INSERT OR IGNORE INTO calendario_cultos (dia, culto, hora_inicio, asignado) VALUES (?, ?, ?, ?)",
-            (dia, culto, hora, asignado),
+            "INSERT OR IGNORE INTO calendario_cultos (dia, culto, hora_inicio, asignado, fecha) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (dia, culto, hora, asignado, fecha),
         )
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS eventos_calendario (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            titulo TEXT NOT NULL,
+            hora_inicio TEXT NOT NULL DEFAULT '',
+            asignado TEXT NOT NULL DEFAULT '',
+            culto TEXT NOT NULL DEFAULT '',
+            creado_en TEXT NOT NULL
+        )
+    """)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS conteo_himnos (
@@ -209,6 +247,15 @@ def admin_required(f):
     return decorated
 
 
+def director_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("director_id"):
+            return redirect(url_for("director_login"))
+        return f(*args, **kwargs)
+    return decorated
+
+
 def marcar_actualizacion(conn):
     conn.execute(
         "UPDATE inicio_info SET actualizado_en = ? WHERE id = 1",
@@ -223,6 +270,55 @@ def redir_panel(default_sec="inicio"):
     return redirect(url_for("admin_panel", sec=sec))
 
 
+def sincronizar_evento_calendario(conn, fecha, culto, hora_inicio, asignado, ahora):
+    if not fecha:
+        return
+    try:
+        datetime.strptime(fecha, "%Y-%m-%d")
+    except ValueError:
+        return
+
+    existente = conn.execute(
+        "SELECT id FROM eventos_calendario WHERE fecha = ? AND culto = ?",
+        (fecha, culto),
+    ).fetchone()
+
+    if existente:
+        conn.execute(
+            """
+            UPDATE eventos_calendario
+            SET titulo = ?, hora_inicio = ?, asignado = ?
+            WHERE id = ?
+            """,
+            (culto, hora_inicio, asignado, existente["id"]),
+        )
+    else:
+        conn.execute(
+            """
+            INSERT INTO eventos_calendario (fecha, titulo, hora_inicio, asignado, culto, creado_en)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (fecha, culto, hora_inicio, asignado, culto, ahora),
+        )
+
+
+def obtener_fecha_culto(conn, culto):
+    dia = CULTO_A_DIA.get(culto)
+    if dia:
+        fila = conn.execute(
+            "SELECT fecha FROM calendario_cultos WHERE dia = ?",
+            (dia,),
+        ).fetchone()
+        if fila and fila["fecha"]:
+            return fila["fecha"]
+
+    evento = conn.execute(
+        "SELECT fecha FROM eventos_calendario WHERE culto = ? ORDER BY fecha DESC, id DESC LIMIT 1",
+        (culto,),
+    ).fetchone()
+    return evento["fecha"] if evento else ""
+
+
 @app.errorhandler(413)
 def archivo_muy_grande(_error):
     flash("El archivo supera el límite permitido (150 MB).", "error")
@@ -233,7 +329,9 @@ def archivo_muy_grande(_error):
 def index():
     if session.get("is_admin"):
         return redirect(url_for("admin_panel"))
-    return redirect(url_for("admin_login"))
+    if session.get("director_id"):
+        return redirect(url_for("director_panel"))
+    return redirect(url_for("director_login"))
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
@@ -243,6 +341,7 @@ def admin_login():
         password = request.form.get("password", "").strip()
 
         if username == ADMIN_USER and password == ADMIN_PASSWORD:
+            session.clear()
             session["is_admin"] = True
             return redirect(url_for("admin_panel"))
         flash("Usuario o contraseña de administrador incorrectos.", "error")
@@ -267,16 +366,23 @@ def admin_panel():
         inicio = conn.execute("SELECT * FROM inicio_info WHERE id = 1").fetchone()
 
     filas_cal = conn.execute("SELECT * FROM calendario_cultos").fetchall()
-    orden_dias = {"Lunes": 0, "Miércoles": 1, "Sábado": 2}
-    calendario = sorted(filas_cal, key=lambda r: orden_dias.get(r["dia"], 99))
+    calendario = sorted(filas_cal, key=lambda r: ORDEN_CALENDARIO.get(r["dia"], 99))
     calendario_map = {
         r["dia"]: {
             "culto": r["culto"],
             "hora_inicio": r["hora_inicio"],
             "asignado": r["asignado"],
+            "fecha": r["fecha"] or "",
         }
         for r in calendario
     }
+
+    fecha_inicio = obtener_fecha_culto(conn, inicio["culto"])
+
+    eventos_calendario = conn.execute(
+        "SELECT id, fecha, titulo, hora_inicio, asignado, culto, creado_en "
+        "FROM eventos_calendario ORDER BY fecha ASC, hora_inicio ASC, id ASC"
+    ).fetchall()
 
     anuncios = conn.execute("SELECT * FROM anuncios ORDER BY id DESC").fetchall()
     recursos = conn.execute("SELECT * FROM recursos ORDER BY id DESC").fetchall()
@@ -294,7 +400,8 @@ def admin_panel():
             SUM(veces) AS total,
             SUM(CASE WHEN culto = 'Culto de Lunes' THEN veces ELSE 0 END) AS lunes,
             SUM(CASE WHEN culto = 'Culto de Miércoles' THEN veces ELSE 0 END) AS miercoles,
-            SUM(CASE WHEN culto = 'Culto de Sábado' THEN veces ELSE 0 END) AS sabado
+            SUM(CASE WHEN culto = 'Culto de Sábado' THEN veces ELSE 0 END) AS sabado,
+            SUM(CASE WHEN culto = 'Sociedad de Jóvenes' THEN veces ELSE 0 END) AS jovenes
         FROM conteo_himnos
         GROUP BY himno
         ORDER BY total DESC, himno ASC
@@ -307,6 +414,7 @@ def admin_panel():
             "lunes": row["lunes"],
             "miercoles": row["miercoles"],
             "sabado": row["sabado"],
+            "jovenes": row["jovenes"],
         }
         for row in stats_himnos
     ]
@@ -317,8 +425,10 @@ def admin_panel():
     return render_template(
         "admin_panel.html",
         inicio=inicio,
+        fecha_inicio=fecha_inicio,
         calendario=calendario,
         calendario_map=calendario_map,
+        eventos_calendario=[dict(e) for e in eventos_calendario],
         anuncios=anuncios,
         recursos=recursos,
         conteo_himnos=conteo_himnos,
@@ -337,9 +447,10 @@ def actualizar_inicio():
     culto = request.form.get("culto", "").strip()
     asignado = request.form.get("directora", "").strip()
     hora_inicio = request.form.get("hora_inicio", "").strip()
+    fecha = request.form.get("fecha", "").strip()
 
     if culto not in CULTOS_PERMITIDOS:
-        flash("Solo se permite Culto de Lunes, Miércoles o Sábado.", "error")
+        flash("Culto no permitido.", "error")
         return redir_panel("editar-inicio")
 
     if not asignado or not hora_inicio:
@@ -358,10 +469,17 @@ def actualizar_inicio():
         """,
         (culto, asignado, hora_inicio, ahora),
     )
-    conn.execute(
-        "UPDATE calendario_cultos SET hora_inicio = ?, asignado = ? WHERE dia = ?",
-        (hora_inicio, asignado, dia),
-    )
+    if fecha:
+        conn.execute(
+            "UPDATE calendario_cultos SET hora_inicio = ?, asignado = ?, fecha = ? WHERE dia = ?",
+            (hora_inicio, asignado, fecha, dia),
+        )
+        sincronizar_evento_calendario(conn, fecha, culto, hora_inicio, asignado, ahora)
+    else:
+        conn.execute(
+            "UPDATE calendario_cultos SET hora_inicio = ?, asignado = ? WHERE dia = ?",
+            (hora_inicio, asignado, dia),
+        )
     conn.commit()
     conn.close()
     flash("Asignación del servicio de canto guardada.", "success")
@@ -374,10 +492,11 @@ def guardar_calendario():
     dia = request.form.get("dia", "").strip()
     hora_inicio = request.form.get("hora_inicio", "").strip()
     asignado = request.form.get("asignado", "").strip()
+    fecha = request.form.get("fecha", "").strip()
     marcar_inicio = request.form.get("marcar_inicio") == "1"
 
     if dia not in DIA_A_CULTO:
-        flash("Día no válido.", "error")
+        flash("Culto no válido.", "error")
         return redir_panel("calendario")
 
     if not hora_inicio or not asignado:
@@ -389,9 +508,10 @@ def guardar_calendario():
 
     conn = get_db()
     conn.execute(
-        "UPDATE calendario_cultos SET hora_inicio = ?, asignado = ? WHERE dia = ?",
-        (hora_inicio, asignado, dia),
+        "UPDATE calendario_cultos SET hora_inicio = ?, asignado = ?, fecha = ? WHERE dia = ?",
+        (hora_inicio, asignado, fecha, dia),
     )
+    sincronizar_evento_calendario(conn, fecha, culto, hora_inicio, asignado, ahora)
 
     if marcar_inicio:
         conn.execute(
@@ -522,8 +642,9 @@ def subir_recurso():
 
 
 @app.route("/recursos/archivo/<archivo_guardado>")
-@admin_required
 def descargar_recurso(archivo_guardado):
+    if not session.get("is_admin") and not session.get("director_id"):
+        return redirect(url_for("director_login"))
     nombre_seguro = secure_filename(archivo_guardado)
     return send_from_directory(UPLOAD_DIR, nombre_seguro, as_attachment=True)
 
@@ -559,7 +680,7 @@ def registrar_himno():
         return redir_panel("himnos")
 
     if culto not in CULTOS_PERMITIDOS:
-        flash("Solo se permite Culto de Lunes, Miércoles o Sábado.", "error")
+        flash("Culto no permitido.", "error")
         return redir_panel("himnos")
 
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -661,6 +782,80 @@ def eliminar_usuario(user_id):
     conn.close()
     flash("Credencial eliminada.", "success")
     return redir_panel("usuarios")
+
+
+@app.route("/acceso", methods=["GET", "POST"])
+def director_login():
+    if request.method == "POST":
+        codigo = (request.form.get("codigo_acceso") or "").strip().upper()
+        conn = get_db()
+        usuario = conn.execute(
+            "SELECT id, nombre, rol FROM usuarios WHERE UPPER(codigo_acceso) = ? AND activo = 1",
+            (codigo,),
+        ).fetchone()
+        conn.close()
+
+        if usuario:
+            session.clear()
+            session["director_id"] = usuario["id"]
+            session["director_nombre"] = usuario["nombre"]
+            session["director_rol"] = usuario["rol"]
+            session["modo_lectura"] = True
+            return redirect(url_for("director_panel"))
+
+        flash("Código de acceso no válido. Verifica con coordinación.", "error")
+
+    return render_template("director_login.html")
+
+
+@app.route("/panel")
+@director_required
+def director_panel():
+    conn = get_db()
+    inicio = conn.execute("SELECT * FROM inicio_info WHERE id = 1").fetchone()
+    anuncios = conn.execute("SELECT * FROM anuncios ORDER BY id DESC").fetchall()
+
+    filas_cal = conn.execute("SELECT * FROM calendario_cultos").fetchall()
+    calendario = sorted(filas_cal, key=lambda r: ORDEN_CALENDARIO.get(r["dia"], 99))
+
+    culto_actual = inicio["culto"] if inicio else "Culto de Sábado"
+    fecha_inicio = obtener_fecha_culto(conn, culto_actual)
+
+    eventos_calendario = conn.execute(
+        "SELECT id, fecha, titulo, hora_inicio, asignado, culto "
+        "FROM eventos_calendario ORDER BY fecha ASC, hora_inicio ASC, id ASC"
+    ).fetchall()
+
+    recursos = conn.execute("SELECT * FROM recursos ORDER BY id DESC").fetchall()
+    conteo_rows = conn.execute("SELECT himno, culto, veces FROM conteo_himnos").fetchall()
+    conn.close()
+
+    stats_map = {}
+    for row in conteo_rows:
+        stats_map.setdefault(row["himno"], {"himno": row["himno"], "total": 0})
+        stats_map[row["himno"]]["total"] += int(row["veces"] or 0)
+
+    return render_template(
+        "director_panel.html",
+        director_nombre=session.get("director_nombre", "Director"),
+        inicio=dict(inicio) if inicio else {
+            "culto": "Culto de Sábado",
+            "hora_inicio": "08:30",
+            "directora": "Por confirmar",
+        },
+        fecha_inicio=fecha_inicio,
+        anuncios=[dict(a) for a in anuncios],
+        calendario=[dict(c) for c in calendario],
+        eventos_calendario=[dict(e) for e in eventos_calendario],
+        recursos=[dict(r) for r in recursos],
+        stats_himnos_data=list(stats_map.values()),
+    )
+
+
+@app.route("/salir")
+def director_logout():
+    session.clear()
+    return redirect(url_for("director_login"))
 
 
 if __name__ == "__main__":
