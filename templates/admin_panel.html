@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel Administrador | Servicio de Canto</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="menu-dropdown">
+        <button
+          type="button"
+          id="menu-toggle-btn"
+          class="menu-trigger"
+          aria-expanded="false"
+          aria-controls="menu-popover"
+        >
+          <span id="current-section-label">Inicio</span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
+
+        <nav id="menu-popover" class="menu-popover" aria-label="Opciones del administrador">
+          <button type="button" class="menu-item active" data-section="inicio">Inicio</button>
+          <button type="button" class="menu-item" data-section="calendario">Calendario</button>
+          <button type="button" class="menu-item" data-section="anuncios">Anuncios</button>
+          <button type="button" class="menu-item" data-section="recursos">Recursos</button>
+          <button type="button" class="menu-item" data-section="himnos">Conteo de himnos</button>
+          <hr class="menu-sep">
+          <button type="button" class="menu-item" data-section="usuarios">Crear usuarios</button>
+          <button type="button" class="menu-item" data-section="editar-inicio">Editar inicio</button>
+        </nav>
+      </div>
+
+      <div class="user-menu">
+        <span class="badge-admin">Admin</span>
+        <a href="{{ url_for('admin_logout') }}" class="logout-btn">Salir</a>
+      </div>
+    </header>
+
+    <section class="hero-banner">
+      <div class="hero-logo">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="Logo Departamento de Servicio de Canto" class="logo-img">
+      </div>
+      <div class="hero-text">
+        <h1>DEPARTAMENTO DE SERVICIO DE CANTO</h1>
+        <p>Que cada canto sea una oración y cada voz un testimonio de fe.</p>
+      </div>
+      <div class="hero-notes" aria-hidden="true">
+        <svg viewBox="0 0 80 100" class="notes-svg" xmlns="http://www.w3.org/2000/svg">
+          <path d="M45 15 L45 50 M45 15 L62 10 L62 42" stroke="#f2ead8" stroke-width="2" fill="none"/>
+          <circle cx="40" cy="50" r="5" fill="none" stroke="#f2ead8" stroke-width="2"/>
+          <circle cx="57" cy="42" r="5" fill="none" stroke="#f2ead8" stroke-width="2"/>
+          <path d="M22 55 C16 65, 28 75, 22 88 M22 55 C28 60, 26 68, 18 72" stroke="#f2ead8" stroke-width="2" fill="none"/>
+        </svg>
+      </div>
+    </section>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <p class="flash {{ category }}">{{ message }}</p>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <datalist id="lista-integrantes">
+      {% for u in usuarios %}
+        <option value="{{ u.nombre }}">{{ u.rol }}</option>
+      {% endfor %}
+    </datalist>
+
+    <!-- Vista 1: Inicio -->
+    <section id="sec-inicio" class="panel-section active">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Próximo Servicio</h2>
+            <span class="card-tag">{{ inicio.culto }}</span>
+          </div>
+          <div class="card-body summary-list">
+            <div class="summary-row"><span>Día / Culto</span><strong>{{ inicio.culto }}</strong></div>
+            <div class="summary-row"><span>Hora de inicio</span><strong>{{ inicio.hora_inicio }}</strong></div>
+            <div class="summary-row"><span>Asignado/a</span><strong>{{ inicio.directora }}</strong></div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Anuncios Recientes</h2>
+            <span class="card-tag">{{ inicio.actualizado_en or 'Al día' }}</span>
+          </div>
+          <div class="card-body summary-list">
+            {% if anuncios %}
+              {% for a in anuncios[:3] %}
+                <div class="notice-box">
+                  <strong>{{ a.titulo }}</strong>
+                  <p>{{ a.texto }}</p>
+                </div>
+              {% endfor %}
+            {% else %}
+              <p class="empty-text">No hay anuncios publicados.</p>
+            {% endif %}
+          </div>
+        </article>
+      </main>
+
+      <article class="card chart-card">
+        <div class="card-header">
+          <h2>Estadísticas: Himnos Cantados</h2>
+          <div class="chart-header-controls">
+            <select id="filtro-grafica-inicio" class="filter-select" aria-label="Filtrar gráfica en Inicio por culto">
+              <option value="total">Todos (613 max)</option>
+              <option value="lunes">Culto de Lunes</option>
+              <option value="miercoles">Culto de Miércoles</option>
+              <option value="sabado">Culto de Sábado</option>
+            </select>
+            <span id="inicio-chart-count-tag" class="card-tag">{{ stats_himnos_data|length }} himnos</span>
+          </div>
+        </div>
+        <div class="card-body">
+          {% if stats_himnos_data %}
+            <div class="chart-scroll-container">
+              <div id="inicio-chart-inner-box" class="chart-inner-box">
+                <canvas id="inicioHimnosChart"></canvas>
+              </div>
+            </div>
+          {% else %}
+            <p class="empty-text">Aún no hay datos suficientes para mostrar la gráfica.</p>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+
+    <!-- Vista 2: Calendario editable -->
+    <section id="sec-calendario" class="panel-section">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header"><h2>Cultos Habilitados</h2></div>
+          <div class="card-body summary-list">
+            {% for item in calendario %}
+              <div class="summary-row cal-edit-row">
+                <div>
+                  <span>{{ item.dia }} • {{ item.hora_inicio }}</span>
+                  <strong>{{ item.asignado }}</strong>
+                </div>
+                <button type="button" class="secondary-btn-sm btn-cargar-dia" data-dia="{{ item.dia }}">
+                  Editar
+                </button>
+              </div>
+            {% endfor %}
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header"><h2>Asignación Actual</h2></div>
+          <div class="card-body">
+            <form method="POST" action="{{ url_for('guardar_calendario') }}" class="form-stack">
+              <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="calendario">
+              <div class="form-group">
+                <label for="cal-dia">Culto</label>
+                <select id="cal-dia" name="dia" required>
+                  {% for item in calendario %}
+                    <option value="{{ item.dia }}" {% if inicio.culto == item.culto %}selected{% endif %}>
+                      {{ item.culto }}
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cal-hora">Hora de inicio</label>
+                <input type="time" id="cal-hora" name="hora_inicio" value="{{ inicio.hora_inicio }}" required>
+              </div>
+
+              <div class="form-group">
+                <label for="cal-asignado">Asignado/a al servicio de canto</label>
+                <input
+                  type="text"
+                  id="cal-asignado"
+                  name="asignado"
+                  list="lista-integrantes"
+                  value="{{ inicio.directora }}"
+                  placeholder="Nombre o elige integrante"
+                  required
+                >
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" name="marcar_inicio" value="1" checked>
+                <span>Mostrar este culto en la pantalla de Inicio</span>
+              </label>
+
+              <button type="submit" class="primary-btn">Guardar y actualizar Inicio</button>
+            </form>
+          </div>
+        </article>
+      </main>
+    </section>
+
+    <!-- Vista 3: Anuncios -->
+    <section id="sec-anuncios" class="panel-section">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Anuncios Actuales</h2>
+            <span class="card-tag">{{ anuncios|length }}</span>
+          </div>
+          <div class="card-body summary-list">
+            {% if anuncios %}
+              {% for a in anuncios %}
+                <div class="notice-box anuncio-item-box">
+                  <div class="anuncio-top">
+                    <div>
+                      <strong>{{ a.titulo }}</strong>
+                      <p>{{ a.texto }}</p>
+                    </div>
+                  </div>
+                  <div class="anuncio-actions">
+                    <button
+                      type="button"
+                      class="secondary-btn-sm btn-editar-anuncio"
+                      data-id="{{ a.id }}"
+                      data-titulo="{{ a.titulo }}"
+                      data-texto="{{ a.texto }}"
+                    >Editar</button>
+                    <form method="POST" action="{{ url_for('eliminar_anuncio', anuncio_id=a.id) }}">
+                      <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="anuncios">
+                      <button type="submit" class="delete-btn">Eliminar</button>
+                    </form>
+                  </div>
+                </div>
+              {% endfor %}
+            {% else %}
+              <p class="empty-text">Aún no hay anuncios publicados.</p>
+            {% endif %}
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 id="anuncio-form-title">Publicar Nuevo Anuncio</h2>
+          </div>
+          <div class="card-body">
+            <form
+              id="form-anuncio"
+              method="POST"
+              action="{{ url_for('publicar_anuncio') }}"
+              data-create-url="{{ url_for('publicar_anuncio') }}"
+              data-edit-base="{{ url_for('editar_anuncio', anuncio_id=0)[:-1] }}"
+              class="form-stack"
+            >
+              <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="anuncios">
+              <div class="form-group">
+                <label for="anuncio-titulo">Título del anuncio</label>
+                <input type="text" id="anuncio-titulo" name="titulo" placeholder="Ej. Ensayo especial" required>
+              </div>
+              <div class="form-group">
+                <label for="anuncio-texto">Detalle del anuncio</label>
+                <input type="text" id="anuncio-texto" name="texto" placeholder="Ej. Sábado 4:00 p. m." required>
+              </div>
+              <div class="anuncio-form-buttons">
+                <button type="submit" id="anuncio-submit-btn" class="primary-btn">Publicar anuncio</button>
+                <button type="button" id="cancelar-edicion-anuncio" class="logout-btn hidden">Cancelar</button>
+              </div>
+            </form>
+          </div>
+        </article>
+      </main>
+    </section>
+
+    <!-- Vista 4: Recursos -->
+    <section id="sec-recursos" class="panel-section">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Subir Recurso</h2>
+            <span class="card-tag">MP3 • MP4 • DOC • PPT • PDF</span>
+          </div>
+          <div class="card-body">
+            <form
+              method="POST"
+              action="{{ url_for('subir_recurso') }}"
+              enctype="multipart/form-data"
+              class="form-stack"
+            >
+              <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="recursos">
+              <div class="form-group">
+                <label for="recurso-titulo">Título o descripción</label>
+                <input
+                  type="text"
+                  id="recurso-titulo"
+                  name="titulo"
+                  placeholder="Ej. Pista Himno 120 o Corito de apertura"
+                >
+              </div>
+              <div class="form-group">
+                <label for="recurso-categoria">Sección</label>
+                <select id="recurso-categoria" name="categoria" required>
+                  {% for cat in categorias_recursos %}
+                    <option value="{{ cat }}" {% if cat == 'Materiales' %}selected{% endif %}>{{ cat }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="recurso-archivo">Archivo</label>
+                <input
+                  type="file"
+                  id="recurso-archivo"
+                  name="archivo"
+                  accept=".mp3,.wav,.ogg,.m4a,.aac,.mp4,.mov,.webm,.mkv,.doc,.docx,.ppt,.pptx,.pdf,.xls,.xlsx,.txt"
+                  required
+                >
+              </div>
+              <button type="submit" class="primary-btn">Subir archivo</button>
+            </form>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Archivos Subidos</h2>
+            <span class="card-tag">{{ recursos|length }}</span>
+          </div>
+          <div class="card-body summary-list">
+            {% if recursos %}
+              {% for r in recursos %}
+                <div class="notice-box anuncio-item-box">
+                  <div class="recurso-meta-top">
+                    <strong>{{ r.titulo }}</strong>
+                    <span class="recurso-ext">{{ r.extension|upper }} • {{ r.tamano_kb }} KB</span>
+                  </div>
+                  <p>{{ r.categoria }} — <code>{{ r.nombre_archivo }}</code></p>
+                  <div class="anuncio-actions">
+                    <a
+                      href="{{ url_for('descargar_recurso', archivo_guardado=r.archivo_guardado) }}"
+                      class="secondary-btn-sm"
+                    >Descargar</a>
+                    <form method="POST" action="{{ url_for('eliminar_recurso', recurso_id=r.id) }}">
+                      <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="recursos">
+                      <button type="submit" class="delete-btn">Eliminar</button>
+                    </form>
+                  </div>
+                </div>
+              {% endfor %}
+            {% else %}
+              <p class="empty-text">Aún no hay archivos subidos en Recursos.</p>
+            {% endif %}
+          </div>
+        </article>
+      </main>
+    </section>
+
+    <!-- Vista 5: Conteo de himnos por día de culto -->
+    <section id="sec-himnos" class="panel-section">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Registrar Himno</h2>
+            <span class="card-tag">{{ himnario|length }} himnos</span>
+          </div>
+          <div class="card-body">
+            <form method="POST" action="{{ url_for('registrar_himno') }}" class="form-stack">
+              <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="himnos">
+              <div class="form-group">
+                <label for="himno-buscar">Buscar en himnario (1–613)</label>
+                <input
+                  type="search"
+                  id="himno-buscar"
+                  placeholder="Ej. 97 o Calvario"
+                  autocomplete="off"
+                >
+              </div>
+              <div class="form-group">
+                <label for="himno-nombre">Himno cantado</label>
+                <select id="himno-nombre" name="himno" required>
+                  <option value="">Selecciona un himno...</option>
+                  {% for h in himnario %}
+                    <option value="{{ h }}">{{ h }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="himno-culto">Día de culto</label>
+                <select id="himno-culto" name="culto" required>
+                  {% for opcion in cultos %}
+                    <option value="{{ opcion }}" {% if inicio.culto == opcion %}selected{% endif %}>{{ opcion }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="himno-veces">Veces a sumar</label>
+                <input type="number" id="himno-veces" name="veces" min="1" value="1" required>
+              </div>
+              <button type="submit" class="primary-btn">Sumar al conteo</button>
+            </form>
+
+            <div class="summary-list himnos-totales">
+              {% for c, total in totales_por_culto.items() %}
+                <div class="summary-row">
+                  <span>{{ c }}</span>
+                  <strong>{{ total }} veces</strong>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Historial de Himnos</h2>
+            <select id="filtro-culto-himnos" class="filter-select" aria-label="Filtrar por culto">
+              <option value="todos">Todos los cultos</option>
+              {% for opcion in cultos %}
+                <option value="{{ opcion }}">{{ opcion }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="card-body">
+            <div class="historial-toolbar">
+              <input
+                type="search"
+                id="buscar-historial-himnos"
+                class="historial-search"
+                placeholder="Buscar en historial (ej. 4 o Calvario)..."
+                autocomplete="off"
+              >
+            </div>
+            <div class="summary-list historial-scroll">
+              {% if conteo_himnos %}
+                {% for h in conteo_himnos %}
+                  <div class="notice-box anuncio-item-box himno-row" data-culto="{{ h.culto }}" data-himno="{{ h.himno|lower }}">
+                    <div class="recurso-meta-top">
+                      <strong>{{ h.himno }}</strong>
+                      <span class="recurso-ext">{{ h.veces }} {{ 'vez' if h.veces == 1 else 'veces' }}</span>
+                    </div>
+                    <p>{{ h.culto }} • Último: {{ h.actualizado_en }}</p>
+                    <div class="anuncio-actions">
+                      <form method="POST" action="{{ url_for('ajustar_himno', registro_id=h.id, accion='mas') }}">
+                        <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="himnos">
+                        <button type="submit" class="secondary-btn-sm">+1</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('ajustar_himno', registro_id=h.id, accion='menos') }}">
+                        <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="himnos">
+                        <button type="submit" class="secondary-btn-sm">-1</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('eliminar_himno', registro_id=h.id) }}">
+                        <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="himnos">
+                        <button type="submit" class="delete-btn">Eliminar</button>
+                      </form>
+                    </div>
+                  </div>
+                {% endfor %}
+              {% else %}
+                <p class="empty-text">Aún no hay himnos registrados.</p>
+              {% endif %}
+            </div>
+          </div>
+        </article>
+      </main>
+
+      <article class="card chart-card">
+        <div class="card-header">
+          <h2>Estadísticas: Himnos Cantados</h2>
+          <div class="chart-header-controls">
+            <select id="filtro-grafica-himnos" class="filter-select" aria-label="Filtrar gráfica por culto">
+              <option value="total">Todos (613 max)</option>
+              <option value="lunes">Culto de Lunes</option>
+              <option value="miercoles">Culto de Miércoles</option>
+              <option value="sabado">Culto de Sábado</option>
+            </select>
+            <span id="chart-count-tag" class="card-tag">{{ stats_himnos_data|length }} himnos</span>
+          </div>
+        </div>
+        <div class="card-body">
+          {% if stats_himnos_data %}
+            <div class="chart-scroll-container">
+              <div id="chart-inner-box" class="chart-inner-box">
+                <canvas id="himnosChart"></canvas>
+              </div>
+            </div>
+          {% else %}
+            <p class="empty-text">Aún no hay datos suficientes para mostrar la gráfica. Registra algunos himnos arriba.</p>
+          {% endif %}
+        </div>
+      </article>
+    </section>
+
+    <!-- Vista 6: Crear usuarios -->
+    <section id="sec-usuarios" class="panel-section">
+      <main class="cards-grid">
+        <article class="card">
+          <div class="card-header"><h2>Crear Credencial</h2></div>
+          <div class="card-body">
+            <form method="POST" action="{{ url_for('crear_usuario') }}" class="form-stack">
+              <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="usuarios">
+              <div class="form-group">
+                <label for="nombre">Nombre</label>
+                <input type="text" id="nombre" name="nombre" required>
+              </div>
+              <div class="form-group">
+                <label for="rol">Rol</label>
+                <select id="rol" name="rol">
+                  <option value="Integrante">Integrante / Voz</option>
+                  <option value="Director de canto">Director de canto</option>
+                  <option value="Músico">Músico</option>
+                  <option value="Coordinador">Coordinador</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="codigo_acceso">Código de acceso</label>
+                <input type="text" id="codigo_acceso" name="codigo_acceso" required>
+              </div>
+              <button type="submit" class="primary-btn">Crear credencial</button>
+            </form>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header"><h2>Credenciales ({{ usuarios|length }})</h2></div>
+          <div class="card-body">
+            {% if usuarios %}
+              <div class="users-list">
+                {% for u in usuarios %}
+                  <div class="user-row">
+                    <div>
+                      <strong>{{ u.nombre }}</strong>
+                      <span class="user-meta">{{ u.rol }} • <code>{{ u.codigo_acceso }}</code></span>
+                    </div>
+                    <form method="POST" action="{{ url_for('eliminar_usuario', user_id=u.id) }}">
+                      <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="usuarios">
+                      <button type="submit" class="delete-btn">Eliminar</button>
+                    </form>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="empty-text">Sin credenciales creadas todavía.</p>
+            {% endif %}
+          </div>
+        </article>
+      </main>
+    </section>
+
+    <!-- Vista 7: Editar inicio -->
+    <section id="sec-editar-inicio" class="panel-section">
+      <article class="card">
+        <div class="card-header">
+          <h2>Editar Inicio</h2>
+          <span class="card-tag">Actualizado: {{ inicio.actualizado_en }}</span>
+        </div>
+        <div class="card-body">
+          <form method="POST" action="{{ url_for('actualizar_inicio') }}" class="form-stack">
+            <input type="hidden" class="campo-seccion-activa" name="seccion_activa" value="editar-inicio">
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label for="culto">Día de culto</label>
+                <select id="culto" name="culto" required>
+                  {% for opcion in cultos %}
+                    <option value="{{ opcion }}" {% if inicio.culto == opcion %}selected{% endif %}>{{ opcion }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="hora_inicio">Hora en que comienza el culto</label>
+                <input type="time" id="hora_inicio" name="hora_inicio" value="{{ inicio.hora_inicio }}" required>
+              </div>
+
+              <div class="form-group">
+                <label for="directora">Asignado al servicio de canto</label>
+                <input
+                  type="text"
+                  id="directora"
+                  name="directora"
+                  list="lista-integrantes"
+                  value="{{ inicio.directora }}"
+                  placeholder="Nombre o elige integrante"
+                  required
+                >
+              </div>
+            </div>
+
+            <button type="submit" class="primary-btn">Guardar asignación</button>
+          </form>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script>
+    const trigger = document.getElementById("menu-toggle-btn");
+    const popover = document.getElementById("menu-popover");
+    const label = document.getElementById("current-section-label");
+    const items = document.querySelectorAll(".menu-item");
+    const sections = document.querySelectorAll(".panel-section");
+    const validKeys = new Set(Array.from(items).map((el) => el.dataset.section));
+
+    function syncHiddenSections(key) {
+      document.querySelectorAll(".campo-seccion-activa").forEach((input) => {
+        input.value = key;
+      });
+    }
+
+    function activarSeccion(key, guardar = true) {
+      const targetKey = validKeys.has(key) ? key : "inicio";
+      let activeItem = null;
+
+      items.forEach((el) => {
+        const isMatch = el.dataset.section === targetKey;
+        el.classList.toggle("active", isMatch);
+        if (isMatch) activeItem = el;
+      });
+
+      sections.forEach((sec) => {
+        sec.classList.toggle("active", sec.id === "sec-" + targetKey);
+      });
+
+      if (activeItem) {
+        label.textContent = activeItem.textContent.trim();
+      }
+      syncHiddenSections(targetKey);
+
+      if (guardar) {
+        try {
+          localStorage.setItem("admin_seccion_activa", targetKey);
+        } catch (_e) {}
+      }
+    }
+
+    function setOpen(open) {
+      popover.classList.toggle("open", open);
+      trigger.setAttribute("aria-expanded", String(open));
+    }
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setOpen(!popover.classList.contains("open"));
+    });
+
+    document.addEventListener("click", () => setOpen(false));
+
+    items.forEach((item) => {
+      item.addEventListener("click", () => {
+        activarSeccion(item.dataset.section, true);
+        setOpen(false);
+      });
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const secParam = params.get("sec");
+    let secGuardada = "inicio";
+    try {
+      secGuardada = localStorage.getItem("admin_seccion_activa") || "inicio";
+    } catch (_e) {}
+    activarSeccion(secParam || secGuardada, Boolean(secParam));
+
+    // Calendario: cargar hora y asignado de Lunes, Miércoles o Sábado
+    const calendarioData = {{ calendario_map | tojson }};
+    const calDia = document.getElementById("cal-dia");
+    const calHora = document.getElementById("cal-hora");
+    const calAsignado = document.getElementById("cal-asignado");
+
+    function cargarDiaCalendario(dia) {
+      const info = calendarioData[dia];
+      if (!info) return;
+      calDia.value = dia;
+      calHora.value = info.hora_inicio || "08:30";
+      calAsignado.value = info.asignado || "Por confirmar";
+    }
+
+    if (calDia && calHora && calAsignado) {
+      calDia.addEventListener("change", () => cargarDiaCalendario(calDia.value));
+      document.querySelectorAll(".btn-cargar-dia").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          cargarDiaCalendario(btn.dataset.dia);
+          calHora.focus();
+        });
+      });
+    }
+
+    // Anuncios: publicar uno por uno o editar existente
+    const formAnuncio = document.getElementById("form-anuncio");
+    const anuncioTitulo = document.getElementById("anuncio-titulo");
+    const anuncioTexto = document.getElementById("anuncio-texto");
+    const anuncioFormTitle = document.getElementById("anuncio-form-title");
+    const anuncioSubmitBtn = document.getElementById("anuncio-submit-btn");
+    const cancelarEdicionBtn = document.getElementById("cancelar-edicion-anuncio");
+
+    function resetFormAnuncio() {
+      formAnuncio.action = formAnuncio.dataset.createUrl;
+      anuncioFormTitle.textContent = "Publicar Nuevo Anuncio";
+      anuncioSubmitBtn.textContent = "Publicar anuncio";
+      anuncioTitulo.value = "";
+      anuncioTexto.value = "";
+      cancelarEdicionBtn.classList.add("hidden");
+    }
+
+    document.querySelectorAll(".btn-editar-anuncio").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.id;
+        formAnuncio.action = `${formAnuncio.dataset.editBase}${id}`;
+        anuncioFormTitle.textContent = `Editar Anuncio #${id}`;
+        anuncioSubmitBtn.textContent = "Guardar cambios";
+        anuncioTitulo.value = btn.dataset.titulo;
+        anuncioTexto.value = btn.dataset.texto;
+        cancelarEdicionBtn.classList.remove("hidden");
+        anuncioTitulo.focus();
+      });
+    });
+
+    cancelarEdicionBtn.addEventListener("click", resetFormAnuncio);
+
+    // Conteo de himnos: filtro en vivo del catálogo (1-613)
+    const himnoBuscar = document.getElementById("himno-buscar");
+    const himnoSelect = document.getElementById("himno-nombre");
+    if (himnoBuscar && himnoSelect) {
+      const opcionesOriginales = Array.from(himnoSelect.options).slice(1);
+      himnoBuscar.addEventListener("input", () => {
+        const q = himnoBuscar.value.trim().toLowerCase();
+        himnoSelect.length = 1;
+        opcionesOriginales.forEach((opt) => {
+          if (!q || opt.text.toLowerCase().includes(q)) {
+            himnoSelect.add(opt.cloneNode(true));
+          }
+        });
+        if (q && himnoSelect.options.length === 2) {
+          himnoSelect.selectedIndex = 1;
+        }
+      });
+    }
+
+    // Conteo de himnos: filtro por culto y búsqueda en historial
+    const filtroHimnos = document.getElementById("filtro-culto-himnos");
+    const buscarHistorial = document.getElementById("buscar-historial-himnos");
+
+    function aplicarFiltrosHistorial() {
+      const cultoSel = filtroHimnos ? filtroHimnos.value : "todos";
+      const texto = buscarHistorial ? buscarHistorial.value.trim().toLowerCase() : "";
+
+      document.querySelectorAll(".himno-row").forEach((row) => {
+        const coincideCulto = cultoSel === "todos" || row.dataset.culto === cultoSel;
+        const coincideTexto = !texto || (row.dataset.himno || "").includes(texto);
+        row.classList.toggle("hidden", !(coincideCulto && coincideTexto));
+      });
+    }
+
+    if (filtroHimnos) filtroHimnos.addEventListener("change", aplicarFiltrosHistorial);
+    if (buscarHistorial) buscarHistorial.addEventListener("input", aplicarFiltrosHistorial);
+
+    // Gráficas de estadísticas: solo lectura en Inicio y editable en Conteo de himnos
+    const statsHimnosData = {{ stats_himnos_data | tojson }};
+    const chartInstances = {};
+
+    function crearGraficaHimnos(config) {
+      const { canvasId, boxId, tagId, selectId, instanceKey } = config;
+      const chartCanvas = document.getElementById(canvasId);
+      const chartInnerBox = document.getElementById(boxId);
+      const chartCountTag = document.getElementById(tagId);
+      const filtroSelect = document.getElementById(selectId);
+
+      function render(modo = "total") {
+        if (!chartCanvas || !chartInnerBox || !Array.isArray(statsHimnosData) || statsHimnosData.length === 0) {
+          return;
+        }
+
+        const filtrados = statsHimnosData
+          .map((item) => ({
+            himno: item.himno,
+            valor: Number(item[modo] ?? item.total ?? 0)
+          }))
+          .filter((item) => item.valor > 0)
+          .sort((a, b) => b.valor - a.valor || a.himno.localeCompare(b.himno));
+
+        if (chartCountTag) {
+          chartCountTag.textContent = `${filtrados.length} ${filtrados.length === 1 ? "himno" : "himnos"}`;
+        }
+
+        const anchoPorBarra = filtrados.length > 40 ? 56 : 110;
+        const containerWidth = chartCanvas.parentElement.parentElement.clientWidth || 700;
+        const anchoTotal = Math.max(containerWidth, filtrados.length * anchoPorBarra);
+        chartInnerBox.style.width = `${anchoTotal}px`;
+
+        if (chartInstances[instanceKey]) {
+          chartInstances[instanceKey].destroy();
+        }
+
+        if (typeof Chart === "undefined") return;
+
+        chartInstances[instanceKey] = new Chart(chartCanvas, {
+          type: "bar",
+          data: {
+            labels: filtrados.map((d) => d.himno),
+            datasets: [{
+              label: "Veces cantado",
+              data: filtrados.map((d) => d.valor),
+              backgroundColor: "#e6dcc8",
+              hoverBackgroundColor: "#f2ead8",
+              borderRadius: 8,
+              borderSkipped: false,
+              maxBarThickness: 90
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false }
+            },
+            scales: {
+              x: {
+                ticks: {
+                  color: "#f2ead8",
+                  autoSkip: false,
+                  maxRotation: 45,
+                  minRotation: 0
+                },
+                grid: { display: false }
+              },
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  color: "#e6dcc8",
+                  precision: 0
+                },
+                grid: {
+                  color: "rgba(230, 220, 200, 0.14)"
+                }
+              }
+            }
+          }
+        });
+      }
+
+      render("total");
+
+      if (filtroSelect) {
+        filtroSelect.addEventListener("change", () => {
+          render(filtroSelect.value);
+        });
+      }
+    }
+
+    crearGraficaHimnos({
+      canvasId: "inicioHimnosChart",
+      boxId: "inicio-chart-inner-box",
+      tagId: "inicio-chart-count-tag",
+      selectId: "filtro-grafica-inicio",
+      instanceKey: "inicio"
+    });
+
+    crearGraficaHimnos({
+      canvasId: "himnosChart",
+      boxId: "chart-inner-box",
+      tagId: "chart-count-tag",
+      selectId: "filtro-grafica-himnos",
+      instanceKey: "himnos"
+    });
+  </script>
+</body>
+</html>

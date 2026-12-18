@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Servicio de Canto | Acceso</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body class="login-body">
+  <div class="login-ambient" aria-hidden="true"></div>
+
+  <!-- Pantalla previa formal con botón Iniciar -->
+  <section id="splash-gate" class="splash-gate" aria-label="Bienvenida al Departamento de Servicio de Canto">
+    <div class="splash-card">
+      <div class="splash-logo-frame">
+        <img
+          src="{{ url_for('static', filename='logo.png') }}"
+          alt="Logo Departamento de Servicio de Canto"
+          class="logo-img"
+        >
+      </div>
+      <span class="splash-kicker">Departamento de Servicio de Canto</span>
+      <h1 class="splash-title">Que cada canto sea una oración</h1>
+      <p class="splash-subtitle">
+        Plataforma de coordinación para cultos, anuncios, recursos y conteo de himnos (1–613).
+      </p>
+      <button type="button" id="btn-iniciar-splash" class="splash-btn">
+        <span>Iniciar</span>
+        <span class="splash-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Pantalla de inicio de sesión -->
+  <main id="login-stage" class="auth-wrapper login-stage-hidden">
+    <section class="auth-split-card" aria-label="Acceso al panel">
+      <aside class="auth-showcase">
+        <div class="auth-logo-ring">
+          <img
+            src="{{ url_for('static', filename='logo.png') }}"
+            alt="Logo Departamento de Servicio de Canto"
+            class="logo-img"
+          >
+        </div>
+        <span class="auth-kicker">Servicio de Canto</span>
+        <h2>Que cada canto sea una oración</h2>
+        <p>
+          Gestión centralizada de cultos, anuncios, recursos y conteo de himnos (1–613).
+        </p>
+        <ul class="auth-highlights">
+          <li>Cultos de Lunes, Miércoles y Sábado</li>
+          <li>Catálogo y estadísticas en tiempo real</li>
+          <li>Acceso rápido para coordinación</li>
+        </ul>
+      </aside>
+
+      <div class="auth-panel">
+        <div class="auth-panel-header">
+          <h1>Iniciar sesión</h1>
+          <p class="auth-subtitle">Ingresa tus credenciales de administrador</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <p class="flash {{ category }}" role="alert">{{ message }}</p>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('admin_login') }}" class="form-stack auth-form" novalidate>
+          <div class="form-group">
+            <label for="username">Usuario</label>
+            <div class="input-shell">
+              <input
+                type="text"
+                id="username"
+                name="username"
+                placeholder="admin"
+                autocomplete="username"
+                required
+                autofocus
+              >
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="password">Contraseña</label>
+            <div class="input-shell input-shell-password">
+              <input
+                type="password"
+                id="password"
+                name="password"
+                placeholder="••••••••"
+                autocomplete="current-password"
+                required
+              >
+              <button
+                type="button"
+                id="toggle-password"
+                class="password-toggle"
+                aria-label="Mostrar contraseña"
+                aria-pressed="false"
+              >
+                Ver
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="primary-btn auth-submit">Entrar al panel</button>
+        </form>
+
+        <footer class="auth-footer">
+          <span>Acceso restringido • Departamento de Canto</span>
+          <button type="button" id="btn-ver-portada" class="link-subtle">Ver portada</button>
+        </footer>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const splashGate = document.getElementById("splash-gate");
+    const loginStage = document.getElementById("login-stage");
+    const btnIniciar = document.getElementById("btn-iniciar-splash");
+    const btnPortada = document.getElementById("btn-ver-portada");
+    const usernameInput = document.getElementById("username");
+
+    const hasFlashError = document.querySelector(".flash.error") !== null;
+    let yaPasoPortada = false;
+    try {
+      yaPasoPortada = sessionStorage.getItem("canto_splash_ok") === "1";
+    } catch (_e) {}
+
+    function mostrarLoginDirecto() {
+      if (splashGate) splashGate.classList.add("splash-hidden");
+      if (loginStage) {
+        loginStage.classList.remove("login-stage-hidden");
+        loginStage.classList.add("login-stage-ready");
+      }
+    }
+
+    if (hasFlashError || yaPasoPortada) {
+      mostrarLoginDirecto();
+    }
+
+    if (btnIniciar && splashGate && loginStage) {
+      btnIniciar.addEventListener("click", () => {
+        try {
+          sessionStorage.setItem("canto_splash_ok", "1");
+        } catch (_e) {}
+
+        splashGate.classList.add("splash-leaving");
+        loginStage.classList.remove("login-stage-hidden");
+
+        requestAnimationFrame(() => {
+          loginStage.classList.add("login-stage-entering");
+        });
+
+        setTimeout(() => {
+          splashGate.classList.add("splash-hidden");
+          loginStage.classList.remove("login-stage-entering");
+          loginStage.classList.add("login-stage-ready");
+          if (usernameInput) usernameInput.focus();
+        }, 620);
+      });
+    }
+
+    if (btnPortada && splashGate && loginStage) {
+      btnPortada.addEventListener("click", () => {
+        try {
+          sessionStorage.removeItem("canto_splash_ok");
+        } catch (_e) {}
+        loginStage.classList.remove("login-stage-ready");
+        loginStage.classList.add("login-stage-hidden");
+        splashGate.classList.remove("splash-hidden", "splash-leaving");
+      });
+    }
+
+    const toggleBtn = document.getElementById("toggle-password");
+    const passwordInput = document.getElementById("password");
+
+    if (toggleBtn && passwordInput) {
+      toggleBtn.addEventListener("click", () => {
+        const isHidden = passwordInput.type === "password";
+        passwordInput.type = isHidden ? "text" : "password";
+        toggleBtn.textContent = isHidden ? "Ocultar" : "Ver";
+        toggleBtn.setAttribute("aria-pressed", String(isHidden));
+        toggleBtn.setAttribute(
+          "aria-label",
+          isHidden ? "Ocultar contraseña" : "Mostrar contraseña"
+        );
+      });
+    }
+  </script>
+</body>
+</html>

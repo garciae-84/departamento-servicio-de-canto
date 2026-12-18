@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+servicio_canto.db
+uploads/*
+!uploads/.gitkeep
