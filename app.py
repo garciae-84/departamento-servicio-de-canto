@@ -23,8 +23,9 @@ app.secret_key = os.environ.get("SECRET_KEY", "cambia-esta-clave-en-produccion-2
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024  # 150 MB
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "servicio_canto.db")
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads", "recursos")
+DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "servicio_canto.db"))
+UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(BASE_DIR, "uploads", "recursos"))
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
